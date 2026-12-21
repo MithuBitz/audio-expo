@@ -225,3 +225,144 @@ The `android/` and `ios/` folders are generated (Continuous Native Generation), 
 - [Expo Router](https://docs.expo.dev/router/introduction/)
 - [Development builds](https://docs.expo.dev/develop/development-builds/introduction/)
 - [EAS Build](https://docs.expo.dev/build/introduction/)
+
+---
+
+<div align="center">
+
+# 🎙️ Record & Listen update
+
+**Record your voice, play it back, and switch to a sample song, all on one screen.**
+
+![Expo SDK](https://img.shields.io/badge/Expo-SDK%2055-000020?style=for-the-badge&logo=expo&logoColor=white)
+![React Native](https://img.shields.io/badge/React%20Native-0.83-61DAFB?style=for-the-badge&logo=react&logoColor=black)
+![TypeScript](https://img.shields.io/badge/TypeScript-5.9-3178C6?style=for-the-badge&logo=typescript&logoColor=white)
+![expo-audio](https://img.shields.io/badge/expo--audio-~55.0-4F46E5?style=for-the-badge)
+![Platforms](https://img.shields.io/badge/Android%20%7C%20iOS%20%7C%20Web-16A34A?style=for-the-badge)
+
+</div>
+
+> [!NOTE]
+> The **Recording** section above says the Audio tab only plays sound. That was true on `main` at `c48492d`. Since the `record-audio` and `record-listen` branches, the Audio tab records and plays back too. The new behaviour is described below.
+
+## 🌿 Git branches
+
+| Branch | Tip | What it adds | Link |
+| --- | --- | --- | --- |
+| 🟦 `main` | `5ff084d` | Stable app. Playback demo, then PR #1 merged in the recorder | [tree/main](https://github.com/MithuBitz/audio-expo/tree/main) |
+| 🟥 `record-audio` | `8f1fd4d` | First recorder: start/stop with a live timer, shows the saved file URI | [tree/record-audio](https://github.com/MithuBitz/audio-expo/tree/record-audio) |
+| 🟩 `record-listen` | `e6b05c5` | Recorder + player on one screen: play your recording or the sample song | [tree/record-listen](https://github.com/MithuBitz/audio-expo/tree/record-listen) |
+
+Merged work: [PR #1 · record-listen → main](https://github.com/MithuBitz/audio-expo/pull/1)
+
+```mermaid
+gitGraph
+  commit id: "4bf5572 Initial commit"
+  commit id: "ff2ad06 first commit"
+  commit id: "c36f597 Update the readme"
+  commit id: "c48492d Audio player status"
+  branch record-audio
+  checkout record-audio
+  commit id: "8f1fd4d Record audio"
+  branch record-listen
+  checkout record-listen
+  commit id: "e6b05c5 Record and listen"
+  checkout main
+  merge record-listen id: "5ff084d PR #1"
+```
+
+Check out a branch to see that stage of the app:
+
+```bash
+git fetch origin
+git switch record-audio    # recorder only
+git switch record-listen   # recorder + player
+git switch main            # latest merged app (run `git pull` if your local main is behind)
+```
+
+## 🧭 How the app evolved
+
+| Step | Commit | Screen in `src/app/audio.tsx` |
+| --- | --- | --- |
+| 1️⃣ Play | `c48492d` | Downloads a song first, Play/Pause, shows `current / duration` |
+| 2️⃣ Record | `8f1fd4d` | `RecordScreen`: asks for the mic, records `.m4a`, shows the URI |
+| 3️⃣ Record + Listen | `e6b05c5` | `RecordAndPlayScreen`: one player and one recorder working together |
+
+## 🎧 The Record & Listen screen
+
+[src/app/audio.tsx](src/app/audio.tsx) now holds **one player and one recorder**:
+
+```
+┌──────────────────────────────┐
+│  Player : Playing            │
+│  [        Pause         ]    │  ← pause / resume whatever is loaded
+│  [     Play sample      ]    │  ← the downloaded song, from 0:00
+│  [  Play my recording   ]    │  ← disabled until you record
+│  Recorder: 🔴 . 4s           │  ← live state + seconds
+│  [    Stop recording    ]    │  ← green to start, red to stop
+│  file:///…/recording.m4a     │  ← selectable URI of the last take
+└──────────────────────────────┘
+```
+
+### ⚙️ How it works
+
+```mermaid
+flowchart LR
+  A[Open Audio tab] --> B{Mic permission?}
+  B -- granted --> C[setAudioModeAsync<br/>allowsRecording + playsInSilentMode]
+  B -- denied --> D[Alert on Start recording]
+  C --> E[Start recording]
+  E --> F[recorder.stop]
+  F --> G[Save recorder.uri in state]
+  G --> H[Play my recording<br/>player.replace uri]
+  C --> I[Play sample<br/>player.replace SAMPLE_URI]
+```
+
+- **One player, many sources.** `useAudioPlayer(SAMPLE_URI, { downloadFirst: true })` creates a single player. The buttons use `player.replace(source)` to swap between the sample song and your recording, so only one sound plays at a time.
+- **Recorder state.** `useAudioRecorder(RecordingPresets.HIGH_QUALITY)` records `.m4a`, and `useAudioRecorderState(recorder)` gives `isRecording` and `durationMillis` for the live 🔴/🟢 timer.
+- **Permission at two points.** The screen asks for the microphone on mount and sets the audio mode. `ensureMic()` asks again before each recording, so if you denied it the first time you see an alert instead of a silent failure.
+- **The recording is kept in state.** After `recorder.stop()`, `recorder.uri` goes into `recordingUri`. That turns on **Play my recording** and shows the path on screen.
+- **Replay the sample.** **Play sample** calls `seekTo(0)` and then `play()`, so it always starts from the beginning.
+- **`Btn` component.** A small `Pressable` inside the screen with a colour, a pressed state and a disabled state (`accessibilityRole="button"`).
+
+```tsx
+const stopRecording = async () => {
+  await recorder.stop();
+  if (recorder.uri) setRecordingUri(recorder.uri);
+};
+
+const playRecording = () => {
+  if (!recordingUri) return Alert.alert("No recording", "Record something first");
+  player.replace(recordingUri);
+  player.play();
+};
+```
+
+### 🧪 Try it
+
+1. `bunx expo start` and open the **Audio** tab.
+2. Allow microphone access.
+3. Tap **Start recording**, say something, then tap **Stop recording**.
+4. Tap **Play my recording** 🎧, then **Play sample** 🎵 to switch to the song.
+
+> [!TIP]
+> On iOS, `playsInSilentMode: true` lets you hear the recording even when the silent switch is on.
+
+> [!WARNING]
+> Recordings are saved in the app's cache folder and are **not** kept between sessions. Copy `recordingUri` somewhere permanent with `expo-file-system` if you want to keep them. On the web, recording needs HTTPS.
+
+<details>
+<summary>🗺️ <b>Ideas for next branches</b></summary>
+
+- Save recordings with `expo-file-system` and list them
+- Show a progress bar for the player (`currentTime / duration`)
+- Pick a recording quality (`HIGH_QUALITY` / `LOW_QUALITY`)
+- Share a recording with `expo-sharing`
+
+</details>
+
+<div align="center">
+
+Made with ❤️ using **Expo** and **expo-audio**
+
+</div>
