@@ -25,6 +25,7 @@ src/
 assets/                 # icons, splash and tab images
 app.json                # app config and config plugins (expo-audio permissions live here)
 eas.json                # EAS Build profiles
+eslint.config.js        # ESLint config (eslint-config-expo), used by `expo lint`
 ```
 
 The tabs are defined in [src/components/app-tabs.tsx](src/components/app-tabs.tsx): **Home**, **Explore** and **Audio**.
@@ -91,26 +92,33 @@ Plugin changes only take effect in a new native build (a development build or `e
 
 ### Playback: the Audio tab
 
-[src/app/audio.tsx](src/app/audio.tsx) plays a remote MP3 with three buttons:
+[src/app/audio.tsx](src/app/audio.tsx) downloads a full-length song (about 7.4 MB) before it plays. While the file downloads, the tab shows a spinner. When the song is ready, it shows one Play/Pause button and the position as `current / duration`. "Track finished" appears when the song ends.
 
 ```tsx
-import { useAudioPlayer } from "expo-audio";
+import { useAudioPlayer, useAudioPlayerStatus } from "expo-audio";
 
-const SAMPLE_URL =
-  "https://interactive-examples.mdn.mozilla.net/media/cc0-audio/t-rex-roar.mp3";
+const SONG =
+  "https://raw.githubusercontent.com/MithuBitz/song-lib/main/assets/song1.mp3";
 
-const player = useAudioPlayer(SAMPLE_URL, { downloadFirst: true });
+const player = useAudioPlayer(SONG, { downloadFirst: true });
+const status = useAudioPlayerStatus(player);
 
-player.play();   // start or resume
-player.pause();  // pause at the current position
-player.seekTo(0); // jump back to the start (seconds), then play() again to replay
+if (!status.isLoaded) {
+  // still downloading: show <ActivityIndicator /> and "Downloading song…"
+}
+
+// status.playing, status.currentTime, status.duration, status.didJustFinish
+const toggle = () => (status.playing ? player.pause() : player.play());
 ```
 
 How it works:
 
 - **`useAudioPlayer(source, options)`** creates an `AudioPlayer` and releases it automatically when the screen unmounts, so no manual cleanup is needed. `source` can be a remote URL (as here), a local file via `require('./assets/sound.mp3')`, or `null`.
-- **`downloadFirst: true`** downloads the file before loading it, so playback starts without buffering. On the web, the server must allow CORS.
-- **Replay** calls `seekTo(0)` and then `play()`, so the sound starts over from the beginning whether it was paused halfway or had already finished.
+- **`downloadFirst: true`** downloads the whole file before loading it, so a long song plays without buffering. `status.isLoaded` stays `false` until the download finishes, which is why the screen can wait on it.
+- **`useAudioPlayerStatus(player)`** re-renders the screen as playback changes. It also gives `isBuffering`.
+- **Remote URLs must point to the raw file.** A GitHub `/blob/` link returns an HTML page, not audio. Use `raw.githubusercontent.com/<user>/<repo>/<branch>/<path>` instead. On the web, the server must also send CORS headers.
+- **The download is not kept.** On Android and iOS the file goes to a temporary folder the system can clear, and on the web it stays in memory. So the song downloads again each time the screen opens. To keep it, save it yourself with `expo-file-system` and play the local file.
+- **Replay:** call `player.seekTo(0)` and then `player.play()` to start the song over.
 
 Other `AudioPlayer` members you can use:
 
@@ -122,24 +130,6 @@ Other `AudioPlayer` members you can use:
 | `setPlaybackRate(rate)` | speed up or slow down |
 | `replace(source)` | swap to another sound on the same player |
 | `currentTime`, `duration` | position and length, in seconds |
-
-#### Reacting to playback state
-
-To re-render the UI as the sound plays (for example a progress bar, or a single Play/Pause toggle), read the status with `useAudioPlayerStatus`:
-
-```tsx
-import { useAudioPlayer, useAudioPlayerStatus } from "expo-audio";
-
-const player = useAudioPlayer(SAMPLE_URL);
-const status = useAudioPlayerStatus(player);
-
-// status.playing, status.currentTime, status.duration,
-// status.isLoaded, status.isBuffering, status.didJustFinish
-<Button
-  title={status.playing ? "Pause" : "Play"}
-  onPress={() => (status.playing ? player.pause() : player.play())}
-/>
-```
 
 #### Audio mode
 
