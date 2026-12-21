@@ -1,56 +1,237 @@
-# Welcome to your Expo app 👋
+# expo-audio playground
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+A small [Expo](https://expo.dev) (SDK 55) app for trying out [`expo-audio`](https://docs.expo.dev/versions/v55.0.0/sdk/audio/), the Expo module for audio playback and recording. It uses Expo Router with native bottom tabs and runs on Android, iOS and the web.
 
-## Get started
+## Tech stack
 
-1. Install dependencies
+- Expo SDK 55, React Native 0.83, React 19.2, TypeScript
+- Expo Router (file-based routing, typed routes) with `NativeTabs`
+- React Compiler enabled (`experiments.reactCompiler` in `app.json`)
+- `expo-audio` ~55.0 for sound
+- EAS Build for cloud builds (`eas.json`)
 
-   ```bash
-   npm install
-   ```
+## Project structure
 
-2. Start the app
-
-   ```bash
-   npx expo start
-   ```
-
-In the output, you'll find options to open the app in a
-
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
-
-You can start developing by editing the files inside the **app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
-
-## Get a fresh project
-
-When you're ready, run:
-
-```bash
-npm run reset-project
+```
+src/
+  app/                  # routes: every file is a screen
+    _layout.tsx         # root layout: theme provider, splash overlay, tabs
+    index.tsx           # Home tab
+    explore.tsx         # Explore tab
+    audio.tsx           # Audio tab: the expo-audio demo
+  components/           # shared UI (app-tabs, themed-text, themed-view, ...)
+  constants/theme.ts    # colors and fonts
+  hooks/                # useColorScheme, useTheme
+assets/                 # icons, splash and tab images
+app.json                # app config and config plugins (expo-audio permissions live here)
+eas.json                # EAS Build profiles
 ```
 
-This command will move the starter code to the **app-example** directory and create a blank **app** directory where you can start developing.
+The tabs are defined in [src/components/app-tabs.tsx](src/components/app-tabs.tsx): **Home**, **Explore** and **Audio**.
 
-### Other setup steps
+## Getting started
 
-- To set up ESLint for linting, run `npx expo lint`, or follow our guide on ["Using ESLint and Prettier"](https://docs.expo.dev/guides/using-eslint/)
-- If you'd like to set up unit testing, follow our guide on ["Unit Testing with Jest"](https://docs.expo.dev/develop/unit-testing/)
-- Learn more about the TypeScript setup in this template in our guide on ["Using TypeScript"](https://docs.expo.dev/guides/typescript/)
+The project has a `bun.lock`, so Bun is the preferred package manager (npm also works).
+
+```bash
+bun install          # or: npm install
+bunx expo start      # or: npx expo start
+```
+
+From the dev server you can open the app in:
+
+- [Expo Go](https://expo.dev/go): `expo-audio` is included in Expo Go, so the Audio tab works there.
+- A [development build](https://docs.expo.dev/develop/development-builds/introduction/): the project includes `expo-dev-client`. You need one when you change native config (for example the `expo-audio` plugin options) or add a library with native code.
+- An Android emulator, iOS simulator, or the web (`w` in the dev server).
+
+### Scripts
+
+| Command | What it does |
+| --- | --- |
+| `bun run start` | Start the dev server |
+| `bun run android` / `ios` / `web` | Start and open on that platform |
+| `bun run lint` | Run `expo lint` |
+| `bunx tsc --noEmit` | Type-check |
+| `bun run reset-project` | Move the starter code aside and start from a blank `app` folder (this also removes the audio demo from `src/app`) |
+
+## Using expo-audio in this project
+
+### Installation
+
+The package was added with the SDK-aware installer, which picks the version that matches the Expo SDK:
+
+```bash
+bunx expo install expo-audio
+```
+
+### Configuration (`app.json`)
+
+`expo-audio` ships a config plugin that sets native permissions and background modes at build time:
+
+```json
+[
+  "expo-audio",
+  {
+    "microphonePermission": "Allow $(PRODUCT_NAME) to access your microphone for audio recording.",
+    "recordAudioAndroid": true,
+    "enableBackgroundPlayback": false,
+    "enableBackgroundRecording": false
+  }
+]
+```
+
+| Option | Platform | Meaning |
+| --- | --- | --- |
+| `microphonePermission` | iOS | Text of the microphone permission prompt (`NSMicrophoneUsageDescription`). |
+| `recordAudioAndroid` | Android | Adds the `RECORD_AUDIO` permission. |
+| `enableBackgroundPlayback` | both | Keeps audio playing when the app is in the background. The plugin's default is `true`; this project turns it **off**. |
+| `enableBackgroundRecording` | both | Allows recording in the background (Android shows a persistent notification). Off here; it costs battery. |
+
+Plugin changes only take effect in a new native build (a development build or `eas build`), not by reloading JavaScript.
+
+### Playback: the Audio tab
+
+[src/app/audio.tsx](src/app/audio.tsx) plays a remote MP3 with three buttons:
+
+```tsx
+import { useAudioPlayer } from "expo-audio";
+
+const SAMPLE_URL =
+  "https://interactive-examples.mdn.mozilla.net/media/cc0-audio/t-rex-roar.mp3";
+
+const player = useAudioPlayer(SAMPLE_URL, { downloadFirst: true });
+
+player.play();   // start or resume
+player.pause();  // pause at the current position
+player.seekTo(0); // jump back to the start (seconds), then play() again to replay
+```
+
+How it works:
+
+- **`useAudioPlayer(source, options)`** creates an `AudioPlayer` and releases it automatically when the screen unmounts, so no manual cleanup is needed. `source` can be a remote URL (as here), a local file via `require('./assets/sound.mp3')`, or `null`.
+- **`downloadFirst: true`** downloads the file before loading it, so playback starts without buffering. On the web, the server must allow CORS.
+- **Replay** calls `seekTo(0)` and then `play()`, so the sound starts over from the beginning whether it was paused halfway or had already finished.
+
+Other `AudioPlayer` members you can use:
+
+| Member | Purpose |
+| --- | --- |
+| `volume` | 0.0 to 1.0 |
+| `loop` | `true` to repeat |
+| `muted` | mute without changing the volume |
+| `setPlaybackRate(rate)` | speed up or slow down |
+| `replace(source)` | swap to another sound on the same player |
+| `currentTime`, `duration` | position and length, in seconds |
+
+#### Reacting to playback state
+
+To re-render the UI as the sound plays (for example a progress bar, or a single Play/Pause toggle), read the status with `useAudioPlayerStatus`:
+
+```tsx
+import { useAudioPlayer, useAudioPlayerStatus } from "expo-audio";
+
+const player = useAudioPlayer(SAMPLE_URL);
+const status = useAudioPlayerStatus(player);
+
+// status.playing, status.currentTime, status.duration,
+// status.isLoaded, status.isBuffering, status.didJustFinish
+<Button
+  title={status.playing ? "Pause" : "Play"}
+  onPress={() => (status.playing ? player.pause() : player.play())}
+/>
+```
+
+#### Audio mode
+
+`setAudioModeAsync` controls how the app shares audio with the system and other apps. For example, to play even when the iPhone's silent switch is on:
+
+```ts
+import { setAudioModeAsync } from "expo-audio";
+
+await setAudioModeAsync({
+  playsInSilentMode: true,
+  interruptionMode: "duckOthers", // or "mixWithOthers" | "doNotMix"
+});
+```
+
+### Recording
+
+The project is already configured for recording (microphone permission and `RECORD_AUDIO` in `app.json`), but the Audio tab only plays sound for now. A minimal recorder looks like this:
+
+```tsx
+import { useEffect } from "react";
+import { Alert, Button } from "react-native";
+import {
+  AudioModule,
+  RecordingPresets,
+  setAudioModeAsync,
+  useAudioRecorder,
+  useAudioRecorderState,
+} from "expo-audio";
+
+export default function Recorder() {
+  const recorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
+  const state = useAudioRecorderState(recorder);
+
+  useEffect(() => {
+    (async () => {
+      const { granted } = await AudioModule.requestRecordingPermissionsAsync();
+      if (!granted) Alert.alert("Microphone permission was denied");
+      await setAudioModeAsync({ playsInSilentMode: true, allowsRecording: true });
+    })();
+  }, []);
+
+  const start = async () => {
+    await recorder.prepareToRecordAsync();
+    recorder.record();
+  };
+
+  const stop = async () => {
+    await recorder.stop();
+    console.log("Saved to", recorder.uri); // play it back with useAudioPlayer(recorder.uri)
+  };
+
+  return (
+    <Button
+      title={state.isRecording ? "Stop recording" : "Start recording"}
+      onPress={state.isRecording ? stop : start}
+    />
+  );
+}
+```
+
+`RecordingPresets.HIGH_QUALITY` records `.m4a` at 44.1 kHz, stereo, 128 kbps. `LOW_QUALITY` makes smaller files.
+
+### Platform notes
+
+- **Web:** recording needs a secure (HTTPS) context. Chrome's WebM recordings have no duration metadata.
+- **Headphones:** playback stops automatically when wired or Bluetooth headphones disconnect.
+- **Background audio** is disabled in this project. To enable it, set `enableBackgroundPlayback: true` in `app.json`, call `setAudioModeAsync({ shouldPlayInBackground: true })`, and make a new build.
+
+## Building with EAS
+
+`eas.json` defines three profiles:
+
+| Profile | Use |
+| --- | --- |
+| `development` | Development client, internal distribution |
+| `preview` | Internal test build |
+| `production` | Store build with an auto-incremented version |
+
+```bash
+bunx eas-cli build --profile development --platform android
+bunx eas-cli build --profile production --platform all
+```
+
+The `android/` and `ios/` folders are generated (Continuous Native Generation), so don't edit them by hand. Change native behaviour in `app.json` and its config plugins.
+
+## Other installed modules
+
+`package.json` and `app.json` also include camera, media library, location, contacts, battery, network, document picker and file system modules, with their permissions. No screen uses them yet; they are available for future demos.
 
 ## Learn more
 
-To learn more about developing your project with Expo, look at the following resources:
-
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
-
-## Join the community
-
-Join our community of developers creating universal apps.
-
-- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
-- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
+- [expo-audio reference (SDK 55)](https://docs.expo.dev/versions/v55.0.0/sdk/audio/)
+- [Expo Router](https://docs.expo.dev/router/introduction/)
+- [Development builds](https://docs.expo.dev/develop/development-builds/introduction/)
+- [EAS Build](https://docs.expo.dev/build/introduction/)
