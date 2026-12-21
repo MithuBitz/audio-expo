@@ -1,52 +1,58 @@
 import { ThemedText } from "@/components/themed-text";
-import { useAudioPlayer, useAudioPlayerStatus } from "expo-audio";
-import React from "react";
-import { ActivityIndicator, Button, StyleSheet, Text, View } from "react-native";
+import {
+  AudioModule,
+  RecordingPresets,
+  setAudioModeAsync,
+  useAudioRecorder,
+  useAudioRecorderState,
+} from "expo-audio";
+import { useEffect } from "react";
+import { Alert, Button, View } from "react-native";
 
-const SAMPLE_URL =
-  "https://interactive-examples.mdn.mozilla.net/media/cc0-audio/t-rex-roar.mp3";
+export default function RecordScreen() {
+  const recorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
+  const state = useAudioRecorderState(recorder);
 
-const SONG = "https://raw.githubusercontent.com/MithuBitz/song-lib/main/assets/song1.mp3";
+  useEffect(() => {
+    (async () => {
+      const permission = await AudioModule.requestRecordingPermissionsAsync();
+      if (!permission.granted) {
+        Alert.alert("Microphone required", "Grant mic access to record audio.");
+        return;
+      }
+      await setAudioModeAsync({
+        playsInSilentMode: true,
+        allowsRecording: true,
+      });
+    })();
+  }, []);
 
-function formatTime(second: number) {
-  if (!Number.isFinite(second) || second < 0) return "0:00";
-  const m = Math.floor(second / 60);
-  const s = Math.floor(second % 60);
-  return `${m}:${s.toString().padStart(2, "0")}`;
-}
-
-export default function PlaybackStatusScreen() {
-  const player = useAudioPlayer(SONG, { downloadFirst: true });
-  const status = useAudioPlayerStatus(player);
-
-  const toggle = () => {
-    if (status.playing) {
-      player.pause();
-    } else {
-      player.play();
-    }
+  const start = async () => {
+    await recorder.prepareToRecordAsync();
+    recorder.record();
   };
 
-  // downloadFirst: the whole file downloads before isLoaded turns true
-  if (!status.isLoaded) {
-    return (
-      <View style={{ flex: 1, justifyContent: "center", alignItems: "center", gap: 12 }}>
-        <ActivityIndicator />
-        <ThemedText>Downloading song…</ThemedText>
-      </View>
-    );
-  }
+  const stop = async () => {
+    await recorder.stop();
+    Alert.alert("Saved", recorder.uri ?? "No URI");
+  };
 
   return (
     <View style={{ flex: 1, justifyContent: "center", gap: 12, padding: 24 }}>
       <ThemedText>
-        {status.playing ? "Playing" : "Paused"} .{" "}
-        {formatTime(status.currentTime)}/ {formatTime(status.duration)}
+        {state.isRecording ? "Recording" : "Ready"} .{" "}
+        {Math.round(state.durationMillis / 1000)}s
       </ThemedText>
-      <Button title={status.playing ? "Playing" : "Play"} onPress={toggle} />
-      {status.didJustFinish && <Text>Track finished</Text>}
+      <Button
+        title={state.isRecording ? "Stop" : "Start recording"}
+        onPress={state.isRecording ? stop : start}
+      />
+
+      {recorder.uri && (
+        <ThemedText selectable numberOfLines={2}>
+          {recorder.uri}
+        </ThemedText>
+      )}
     </View>
   );
 }
-
-const styles = StyleSheet.create({});
